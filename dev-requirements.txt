@@ -1,5 +1,6 @@
 pytest==9.2.0
 pytest-timeout==2.5.0
+pyyaml==6.0.3  # the e2e lab specs (tests/e2e/topologies/, see tests/e2e/lab.py)
 pytest-asyncio==1.5.0
 httpx==0.29.0
 httpx_ws==0.10.0
