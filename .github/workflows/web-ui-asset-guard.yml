@@ -5,6 +5,9 @@ on:
     branches:
       - master
       - 3.1
+  workflow_dispatch:
+    branches:
+      - ci/guard-selftest
 
 permissions:
   contents: read
