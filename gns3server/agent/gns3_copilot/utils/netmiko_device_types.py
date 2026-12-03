@@ -72,6 +72,22 @@ NETMIKO_DEVICE_TYPE_ALLOWLIST: tuple[NetmikoConsoleDeviceType, ...] = (
         ),
     ),
     NetmikoConsoleDeviceType(
+        name="arista_eos_telnet",
+        note="Validated in GNS3 labs: Arista vEOS telnet console.",
+    ),
+    NetmikoConsoleDeviceType(
+        name="cisco_nxos_telnet",
+        note="Validated in GNS3 labs: Cisco NX-OSv 9000 / NX-OSv 9000 Lite telnet console.",
+    ),
+    NetmikoConsoleDeviceType(
+        name="juniper_junos_telnet",
+        note="Validated in GNS3 labs: Juniper vSRX telnet console.",
+    ),
+    NetmikoConsoleDeviceType(
+        name="paloalto_panos_telnet",
+        note="Validated in GNS3 labs: Palo Alto PA-VM (PAN-OS) telnet console.",
+    ),
+    NetmikoConsoleDeviceType(
         name="gns3_huawei_telnet_ce",
         note="GNS3 custom driver. Validated in GNS3 labs: Huawei CE series telnet console.",
         custom=True,

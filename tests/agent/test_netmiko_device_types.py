@@ -56,6 +56,10 @@ def test_every_entry_carries_a_note():
 def test_is_supported_netmiko_device_type():
     assert is_supported_netmiko_device_type("cisco_ios_telnet")
     assert is_supported_netmiko_device_type("gns3_vpcs_telnet")
+    assert is_supported_netmiko_device_type("arista_eos_telnet")
+    assert is_supported_netmiko_device_type("cisco_nxos_telnet")
+    assert is_supported_netmiko_device_type("juniper_junos_telnet")
+    assert is_supported_netmiko_device_type("paloalto_panos_telnet")
     # SSH-only platform types cannot work over GNS3 console paths
     assert not is_supported_netmiko_device_type("cisco_ios")
     assert not is_supported_netmiko_device_type("fortinet")

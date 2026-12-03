@@ -2356,8 +2356,10 @@ async def device_config_send(
 
     Devices must be started first (use node_start or node_start_all).
     Device type is read from the 'netmiko_device_type' field of each node's
-    template or node. Supported types: cisco_ios_telnet, cisco_xr_telnet,
-    gns3_huawei_telnet_ce, gns3_ruijie_telnet, gns3_vpcs_telnet
+    template or node. Supported types: arista_eos_telnet, cisco_ios_telnet,
+    cisco_nxos_telnet, cisco_xr_telnet, juniper_junos_telnet,
+    paloalto_panos_telnet, gns3_huawei_telnet_ce, gns3_ruijie_telnet,
+    gns3_vpcs_telnet
     (see GET /v3/netmiko/device_types). Nodes also need console_type 'telnet'.
 
     Error contract: every failure is reported in-band as an entry with
