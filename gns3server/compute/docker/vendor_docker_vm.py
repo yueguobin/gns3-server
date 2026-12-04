@@ -254,6 +254,11 @@ class VendorDockerVM(DockerVM):
                 "docker",
                 "create",
                 getattr(self, "_startup_restore_image", None) or self._image,
+                # The container is never started, so the command is inert; it
+                # is only there because the daemon refuses a bare create for
+                # images without a command, which is what a rootfs tarball
+                # produces when imported through the image load endpoint.
+                "/bin/true",
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
