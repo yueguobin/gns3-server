@@ -293,17 +293,29 @@ class Compute:
     def capabilities(self):
         return self.call("GET", "/computes/local").get("capabilities") or {}
 
+    def indexed_image_filenames(self, image_type):
+        """Filenames the controller's image inventory lists for one type
+        (``GET /images``). The per-emulator compute listing endpoints went
+        away with the deprecated forwarders (upstream #3324) — the
+        inventory is the single source now, refreshed by the reconciliation
+        sync, so a just-written image file is invisible until a sync has
+        hashed it (see ``_wait_image_indexed``)."""
+        return [
+            image["filename"] for image in self.call("GET", f"/images?image_type={image_type}&availability=available")
+        ]
+
     def dynamips_images(self):
-        return [image["filename"] for image in self.call("GET", "/computes/local/dynamips/images")]
+        # dynamips IOS images are indexed under the "ios" image type
+        return self.indexed_image_filenames("ios")
 
     def docker_images(self):
         return [image["image"] for image in self.call("GET", "/computes/local/docker/images")]
 
     def iou_images(self):
-        return [image["filename"] for image in self.call("GET", "/computes/local/iou/images")]
+        return self.indexed_image_filenames("iou")
 
     def qemu_images(self):
-        return [image["filename"] for image in self.call("GET", "/computes/local/qemu/images")]
+        return self.indexed_image_filenames("qemu")
 
 
 # ---------------------------------------------------------------------------
@@ -645,9 +657,9 @@ def dynamips_idlepc(server, image, platform="c7200", ram=512):
         return override
 
     checksum = None
-    for entry in server.compute.call("GET", "/computes/local/dynamips/images"):
+    for entry in server.compute.call("GET", "/images?image_type=ios&availability=available"):
         if entry["filename"] == image:
-            checksum = entry.get("md5sum")
+            checksum = entry.get("checksum")  # the inventory stores the md5 as `checksum`
             break
     key = f"{image}:{checksum}" if checksum else image
 
@@ -1546,8 +1558,8 @@ def _download_qemu_image(directory):
     done = 0
     deadline = time.monotonic() + QEMU_DOWNLOAD_TIME_CAP
     try:
-        # S310: the pinned appliance URL, not untrusted input
-        with urllib.request.urlopen(QEMU_IMAGE_URL, timeout=60) as resp, open(partial, "wb") as f:  # noqa: S310
+        # the pinned appliance URL, not untrusted input
+        with urllib.request.urlopen(QEMU_IMAGE_URL, timeout=60) as resp, open(partial, "wb") as f:
             while True:
                 chunk = resp.read(1 << 20)
                 if not chunk:
@@ -1576,6 +1588,44 @@ def _download_qemu_image(directory):
     return QEMU_IMAGE
 
 
+def trigger_image_sync(server, quiet=False):
+    """Ask the controller to reconcile its image inventory with the image
+    directories (``POST /images/sync``). Best effort: a sync already
+    running (the automatic scheduler's, or a parallel call's) refuses the
+    request and keeps the lock — that run will still index the file, and
+    the caller polls the listing regardless."""
+    try:
+        server.compute.call("POST", "/images/sync", {}, timeout=60)
+    except AssertionError as e:
+        if not quiet:
+            print(f".. image sync already running ({e}); waiting for its listing instead")
+
+
+def _wait_image_indexed(server, list_images, name, what, timeout=120):
+    """Wait until the controller's image inventory lists ``name``.
+
+    The inventory is a database the reconciliation sync maintains: the
+    automatic scan runs ~5 s after startup and then only on filesystem
+    events or every ``image_sync_interval`` (900 s default) — a file the
+    harness just copied into the cache stays invisible until a sync has
+    hashed it. Kick the sync explicitly, poll the listing, and re-kick
+    quietly every few polls in case a busy sync walked the directory
+    before the copy landed. Hashing a large IOS image costs seconds; a
+    120 s budget has never been approached in practice.
+    """
+    deadline = time.monotonic() + timeout
+    trigger_image_sync(server)
+    polls = 0
+    while time.monotonic() < deadline:
+        if name in list_images():
+            return
+        time.sleep(2)
+        polls += 1
+        if polls % 4 == 0:
+            trigger_image_sync(server, quiet=True)
+    pytest.fail(f"the image inventory never listed the just-cached {what} image {name}")
+
+
 def _ensure_image(server, what, pins, subfolder, list_images, fuzzy=None, fetch=None, executable=False):
     """The image the *what* scenarios run, as the filename the server lists.
 
@@ -1587,7 +1637,8 @@ def _ensure_image(server, what, pins, subfolder, list_images, fuzzy=None, fetch=
     last resort a fuzzy-matching unpinned build is copied with a warning —
     an unverified combination. Against an external server
     (``GNS3_E2E_URL``) nothing is copied anywhere: pins match by filename
-    against that server's own listing (the API does not expose checksums),
+    against that server's image inventory (``GET /images``) — the pin's
+    checksum governs the source file's identity, not the server's copy —
     then fuzzy, else the scenario skips.
 
     ``executable`` marks images the emulator runs rather than reads (IOU:
@@ -1630,7 +1681,7 @@ def _ensure_image(server, what, pins, subfolder, list_images, fuzzy=None, fetch=
             pytest.skip(f"no registry-pinned {what} image in {source_images_dir()} (set GNS3_E2E_IMAGES)")
         if executable:
             os.chmod(os.path.join(directory, name), 0o755)  # noqa: S103 — an ELF binary the emulator executes
-        assert name in list_images(), f"the running server does not list the just-cached {name}"
+        _wait_image_indexed(server, list_images, name, what)
         return name
 
     listing = list_images()
