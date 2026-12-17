@@ -55,6 +55,7 @@ up as the raw response it produced.
 import ipaddress
 import os
 import re
+from typing import Callable
 
 import pytest
 import yaml
@@ -453,8 +454,9 @@ class IosKind(Kind):
     reconfigure is safe), one IOS ping parser. Only the image pin, the node
     creation and the interface naming differ per family."""
 
-    # the family's anchor-name helper (a harness function) — set by subclasses
-    _anchor_name = None
+    # the family's anchor-name helper (a harness function) — the naming
+    # differs per family, every concrete subclass sets its own
+    _anchor_name: Callable[[str, int, int], str]
     # an IOS boot is slow; the kind's wait covers the whole family
     BOOT_TIMEOUT = 360
 
@@ -543,6 +545,47 @@ class IouKind(IosKind):
         if not match:
             raise ValueError(f"iou interfaces are Ethernet0/0, Ethernet0/1, ... — not {interface!r}")
         return int(match.group(1)), int(match.group(2))
+
+
+class IolDockerKind(IosKind):
+    """The locally loaded Cisco CML iol-runner container (``iol-xe/iol-xe``,
+    the real IOS-XE CLI on PID 1 stdio behind the server's telnet console):
+    the guest leg is the runner's unix-socket pair and the anchors are one
+    persistent TAP per Ethernet bay/unit, wired through uBridge's swappable
+    bridge TAP leg — the family's difference from the IOU kind, whose fabric
+    is the ``iol_bridge`` module. No registry pin: the images are Cisco CML
+    artifacts, looked up among the daemon's locally loaded tags."""
+
+    requires = {"ubridge_tap": True, "ubridge_bridge_tap": True}
+    INTERFACE_RE = re.compile(r"[Ee]thernet(\d+)/(\d+)$")
+    _anchor_name = staticmethod(harness.iol_anchor_name)
+
+    def ensure_image(self, server):
+        # the shipped iol-xe base config is the family's other bootstrap:
+        # without it the runner's setup dialog eats the boot (an external
+        # server's install provides it; this is a no-op there)
+        harness.stage_iol_base_config(server)
+        images = server.compute.docker_images()
+        image = next((name for name in images if name.startswith("iol-xe/iol-xe:")), None)
+        if not image:
+            pytest.skip(f"no iol-xe/iol-xe image available on this server (images: {images[:5]})")
+        return image
+
+    def create(self, server, project_id, name, spec, image):
+        return server.compute.create_iol_router(project_id, name, image)
+
+    def adapter_port(self, interface):
+        match = self.INTERFACE_RE.match(interface)
+        if not match:
+            raise ValueError(f"iol-docker interfaces are Ethernet0/0, Ethernet0/1, ... — not {interface!r}")
+        return int(match.group(1)), int(match.group(2))
+
+    def boot(self, server, project_id, node, image, interfaces):
+        console = harness.ios_console(server, project_id, node["node_id"])
+        # straight_prompt: the runner boots from its NVRAM startup config
+        # straight into the CLI — no "Press RETURN" sentinel on this console
+        console.boot_wait(timeout=self.BOOT_TIMEOUT, straight_prompt=True)
+        return console
 
 
 class EthernetSwitchKind(Kind):
@@ -646,6 +689,7 @@ KINDS = {
     "ubuntu-docker": UbuntuDockerKind(),
     "ios-dynamips": IosDynamipsKind(),
     "iou": IouKind(),
+    "iol-docker": IolDockerKind(),
     "ethernet-switch": EthernetSwitchKind(),
     "vpcs": VpcsKind(),
 }

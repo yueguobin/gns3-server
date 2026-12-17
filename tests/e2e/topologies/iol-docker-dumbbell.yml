@@ -1,0 +1,23 @@
+# The two-router dumbbell of the IOL runner container scenarios: two real
+# Cisco CML iol-runner containers (iol-xe/iol-xe, the real IOS-XE CLI on
+# PID 1 stdio) crossed by one Ethernet link, dual-stack. Same dialect as
+# qemu-dumbbell.yml (see that file's header and tests/e2e/lab.py).
+#
+# The interface names are the guest's own (Ethernet0/0 = bay 0, unit 0):
+# one adapter is one 4-port unit. The images carry no registry pin — they
+# are Cisco CML artifacts, looked up among the daemon's locally loaded tags
+# (a missing image skips the scenario at deploy), so this family stays off
+# CI like dynamips and IOU. The kind also stages the shipped iol-xe base
+# config into an isolated instance, without which the runner's setup dialog
+# eats the boot.
+name: iol-docker-dumbbell
+topology:
+  defaults:
+    kind: iol-docker
+  nodes:
+    r1: {}
+    r2: {}
+  links:
+    - endpoints:
+        - {node: r1, interface: Ethernet0/0, ipv4: 10.1.1.1/24, ipv6: "fd00:1:1::1/64"}
+        - {node: r2, interface: Ethernet0/0, ipv4: 10.1.1.2/24, ipv6: "fd00:1:1::2/64"}
