@@ -1058,6 +1058,12 @@ class Controller:
             if error is not None:
                 result["error"] = error
             results.append(result)
+            if status == "deleted":
+                log.info(f"Image '{destination}' ({image_type}) has been deleted on compute '{compute.id}'")
+            elif status == "failed":
+                log.warning(f"Could not delete image '{destination}' on compute '{compute.id}': {error}")
+            else:
+                log.debug(f"Image '{destination}' was already absent from compute '{compute.id}'")
         if results:
             self.notification.controller_emit(
                 "image.deleted",
@@ -1114,6 +1120,7 @@ class Controller:
                     "deferred": True,
                 },
             )
+            log.info(f"Deferred Docker image '{image}' deletion delivered to compute '{compute.id}'")
 
     def on_compute_connected(self, compute):
         """
@@ -1208,6 +1215,22 @@ class Controller:
                 except (ControllerError, HTTPException) as e:
                     results["failed"].append({"image": key, "reason": str(e)})
         if any(results.values()):
+            log.info(
+                "Reconciled images of compute '%s': %d deleted, %d skipped, %d failed",
+                compute.id,
+                len(results["deleted"]),
+                len(results["skipped"]),
+                len(results["failed"]),
+            )
+            for key in results["deleted"]:
+                log.info(f"Stray image '{key}' has been deleted from compute '{compute.id}'")
+            for failure in results["failed"]:
+                log.warning(
+                    "Could not delete stray image '%s' from compute '%s': %s",
+                    failure["image"],
+                    compute.id,
+                    failure["reason"],
+                )
             self.notification.controller_emit("compute.images.reconciled", {"compute_id": str(compute.id), **results})
         await self.deliver_pending_docker_image_deletions(compute)
 
